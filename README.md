@@ -76,7 +76,7 @@ SICXE/
 ├── .gitignore
 ├── README.md
 └── ProyectoSoftwareSistemas/
-    ├── QuintanillaEscalante_Practica03.sln      # Solución de Visual Studio
+    ├── SICXE.sln      # Solución de Visual Studio
     ├── ProyectoSoftwareSistemas.csproj          # Proyecto C# (.NET Framework 4.7.2, WinForms)
     ├── packages.config                          # Paquetes NuGet (ANTLR4, ClosedXML, OpenXml, etc.)
     ├── App.config                               # Configuración de la aplicación
@@ -325,7 +325,7 @@ Al ensamblar un programa guardado, la aplicación genera automáticamente en el 
    git clone https://github.com/victorhugoperezcruz/SICXE-Compiler.git
    cd SICXE-Compiler
    ```
-2. Abrir la solución [`ProyectoSoftwareSistemas/QuintanillaEscalante_Practica03.sln`](ProyectoSoftwareSistemas/QuintanillaEscalante_Practica03.sln) en Visual Studio.
+2. Abrir la solución [`ProyectoSoftwareSistemas/SICXE.sln`](ProyectoSoftwareSistemas/SICXE.sln) en Visual Studio.
 3. Restaurar los paquetes NuGet si es necesario (los paquetes ya están referenciados en `packages.config`).
 4. Compilar (`Ctrl+Shift+B`) y ejecutar (`F5`).
 5. Para probar:
