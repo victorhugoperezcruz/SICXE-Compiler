@@ -1,14 +1,18 @@
 # Ensamblador y Cargador-Ligador SIC/XE
 
-Aplicación de escritorio desarrollada en **C# (.NET Framework 4.7.2)** con **Windows Forms** que implementa un **ensamblador completo** y un **cargador-ligador (linker-loader) de dos pasos** para la arquitectura **SIC/XE** (*Simplified Instructional Computer / Extra Equipment*).
+Suite desarrollada en **C#** que implementa un **ensamblador completo** y un **cargador-ligador (linker-loader) de dos pasos** para la arquitectura **SIC/XE** (*Simplified Instructional Computer / Extra Equipment*), disponible tanto en **versión web interactiva** como en **aplicación de escritorio**:
 
-El sistema utiliza **ANTLR4** para el análisis léxico y sintáctico del código ensamblador, soporta **bloques de programa (`USE`)**, **secciones de control (`CSECT`, `EXTDEF`, `EXTREF`)**, **evaluación de expresiones algebraicas con símbolos relativos y externos**, generación de **archivos objeto (`.obj`)** por sección, exportación automática de reportes detallados a **Excel (`.xlsx`)** mediante **ClosedXML** y simulación visual del **mapa de memoria física** tras la relocalización y ligado.
+- **Versión Web (`SicXe.Web` + `SicXe.Core`)**: Implementada con **Blazor WebAssembly (.NET 10)**, ejecuta el ensamblador, **ANTLR4** y el cargador-ligador directamente en el navegador del usuario (100% del lado del cliente, sin backend) y está conectada a **Cloudflare** para compilación y despliegue automático de activos estáticos SPA (`cloudflare-build.sh` y `wrangler.jsonc`).
+- **Versión de Escritorio (`ProyectoSoftwareSistemas`)**: Implementada en **C# (.NET Framework 4.7.2)** con **Windows Forms**, incluye exportación automática de reportes detallados a **Excel (`.xlsx`)** mediante **ClosedXML** y generación local de archivos objeto (`.obj`).
+
+Ambas versiones utilizan **ANTLR4** para el análisis léxico y sintáctico del código ensamblador, soportan **bloques de programa (`USE`)**, **secciones de control (`CSECT`, `EXTDEF`, `EXTREF`)**, **evaluación de expresiones algebraicas con símbolos relativos y externos**, generación de **archivos objeto (`.obj`)** por sección y simulación visual del **mapa de memoria física** tras la relocalización y ligado.
 
 ---
 
 ## Tabla de contenidos
 
 - [Características principales](#características-principales)
+- [Versión Web (Blazor WebAssembly) y despliegue en Cloudflare](#versión-web-blazor-webassembly-y-despliegue-en-cloudflare)
 - [Arquitectura y flujo de procesamiento](#arquitectura-y-flujo-de-procesamiento)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Especificación técnica del ensamblador](#especificación-técnica-del-ensamblador)
@@ -21,7 +25,7 @@ El sistema utiliza **ANTLR4** para el análisis léxico y sintáctico del códig
   - [Estructura del programa objeto](#estructura-del-programa-objeto)
   - [Gestión de errores](#gestión-de-errores)
 - [Cargador-Ligador de dos pasos](#cargador-ligador-de-dos-pasos)
-- [Interfaz gráfica de usuario](#interfaz-gráfica-de-usuario)
+- [Interfaz gráfica de escritorio (Windows Forms)](#interfaz-gráfica-de-escritorio-windows-forms)
 - [Archivos de salida generados](#archivos-de-salida-generados)
 - [Requisitos, instalación y ejecución](#requisitos-instalación-y-ejecución)
 - [Ejemplos incluidos](#ejemplos-incluidos)
@@ -31,6 +35,7 @@ El sistema utiliza **ANTLR4** para el análisis léxico y sintáctico del códig
 
 ## Características principales
 
+- **Aplicación Web en Blazor WebAssembly + Cloudflare**: Ejecución nativa de C# y ANTLR4 en el navegador sin necesidad de instalar Visual Studio ni Windows. Incluye editor estilo IDE con números de línea, ejemplos precargados, subida de archivos `.asm`/`.txt` y `.obj`, descarga directa de módulos `.obj`, flujo guiado de 2 pasos para el Cargador-Ligador, tutorial interactivo integrado y despliegue continuo conectado a **Cloudflare** mediante `cloudflare-build.sh` y `wrangler.jsonc`.
 - **Análisis léxico y sintáctico con ANTLR4**: Gramática formal definida en [`SICXE.g`](ProyectoSoftwareSistemas/SICXE.g) con *listeners* personalizados para reportar errores léxicos y sintácticos con línea, columna y token conflictivo.
 - **Ensamblador multipasada completo**:
   - **Pasada 1**: Construcción del archivo intermedio, cálculo del contador de programa (`LOCCTR` / `P.C.`), gestión de tabla de símbolos (**TABSIM**) y tabla de bloques (**TABBLK**) independientes por cada sección de control.
@@ -43,8 +48,50 @@ El sistema utiliza **ANTLR4** para el análisis léxico y sintáctico del códig
   - **Paso 1**: Carga atómica de módulos `.obj` a partir de una dirección base `DIRPROG`, construcción de la **TABSE** (Tabla de Símbolos Externos) y cálculo del tamaño total del programa.
   - **Paso 2**: Relocalización y ligado en una memoria física simulada con soporte para registros `M` de 5 medios bytes (formato 4) y 6 medios bytes (`WORD`), y visualización en tabla hexadecimal de 16 columnas con resaltado en rojo de los bytes modificados.
 - **Exportación automática**:
-  - Libro de Excel (`.xlsx`) con archivo intermedio, programas objeto por sección, `TABSIM` y `TABBLK` por sección.
-  - Archivos `.obj` independientes por cada sección de control en `output/PO/`.
+  - En **Web**: Descarga directa de cada archivo `.obj` por sección desde el navegador y copiado rápido del código fuente o programa objeto al portapapeles.
+  - En **Escritorio (WinForms)**: Libro de Excel (`.xlsx`) con archivo intermedio, programas objeto por sección, `TABSIM` y `TABBLK` por sección, más archivos `.obj` independientes en `output/PO/`.
+
+---
+
+## Versión Web (Blazor WebAssembly) y despliegue en Cloudflare
+
+Para que cualquier persona pueda probar el ensamblador y el cargador-ligador directamente desde el navegador sin depender de Windows ni de Visual Studio, se extrajo el motor de negocio a una librería multiplataforma (**`SicXe.Core`**) y se construyó una aplicación web SPA en **Blazor WebAssembly** (**`SicXe.Web`**) en **.NET 10**.
+
+### Capacidades de la interfaz web ([`SicXe.Web/Pages/Home.razor`](SicXe.Web/Pages/Home.razor))
+
+- **Navegación en dos modos**: Pestañas superiores para alternar entre **Ensamblador** y **Cargador-Ligador** (con contador de módulos cargados) y un **Tutorial interactivo de 4 pasos** integrado.
+- **Modo Ensamblador**:
+  - Barra de **ejemplos precargados** desde `wwwroot/ejemplos/` (`sec1.txt`, `Bloq1.txt`, `COPY.asm`, `EXPR1EXP.txt`, `prog_err.asm`) y botón **Subir `.asm`** para cargar archivos locales.
+  - Editor de código con numeración de líneas sincronizada, botones de copiar, limpiar y **▶ Ensamblar**.
+  - Tarjetas KPI en tiempo real (**Líneas**, **Secciones**, **Símbolos**, **Módulos `.obj`** y **Estado**).
+  - Vistas por pestañas: **Archivo Intermedio**, **TABSIM**, **TABBLK**, **Programa Objeto** (con etiquetas de color por tipo de registro `H/D/R/T/M/E` y descarga individual de `.obj`) y **Errores** (separando errores de ANTLR y del ensamblador).
+  - Botón **Ligar módulos →** para enviar directamente los módulos `.obj` generados al Cargador-Ligador en un solo clic.
+- **Modo Cargador-Ligador**:
+  - Flujo guiado en **2 pasos**: **Paso 1** (configurar `DIRPROG` en hexadecimal, cargar módulos desde el ensamblador o subir archivos `.obj` externos) y **Paso 2** (ejecutar relocalización y ligado).
+  - Indicadores KPI de **`DIRPROG`**, **Tamaño Total**, **Dirección de Ejecución (`DIREJ`)** y **Módulos Cargados**.
+  - Visualización de módulos cargados, tabla **TABSE** y **Mapa de Memoria Física** de 16 columnas (`0`–`F`) con resaltado en rojo de los bytes modificados por registros `M`.
+
+### Integración y despliegue en Cloudflare
+
+El repositorio está conectado a **Cloudflare** para compilar y publicar automáticamente la aplicación Blazor WebAssembly como sitio estático (SPA):
+
+1. **Script de compilación ([`cloudflare-build.sh`](cloudflare-build.sh))**:
+   - Descarga e instala el SDK de **.NET 10** en el entorno de build de Cloudflare (`dotnet-install.sh --channel 10.0`).
+   - Ejecuta `dotnet publish SicXe.Web/SicXe.Web.csproj -c Release -o output`, generando los artefactos estáticos de WebAssembly en `./output/wwwroot`.
+2. **Configuración de Wrangler ([`wrangler.jsonc`](wrangler.jsonc))**:
+   - Define el proyecto `sicxe-compiler` apuntando el directorio de activos estáticos a `./output/wwwroot`.
+   - Configura `"not_found_handling": "single-page-application"` para que todas las rutas sean resueltas por Blazor (`index.html`).
+
+```jsonc
+{
+  "name": "sicxe-compiler",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./output/wwwroot",
+    "not_found_handling": "single-page-application"
+  }
+}
+```
 
 ---
 
@@ -59,12 +106,26 @@ flowchart TD
     D -.->|"Expresiones WORD / F3 / F4"| E
     D -->|"Código Objeto + Banderas (*R, *SE)"| F["Pasada 3: GeneradorProgramaObjeto"]
     F -.->|"Registros M"| E
-    F --> G["InterfazSicXE (DataGridViews con color por sección/bloque)"]
-    F --> H["Reporte Excel: output/<nombre>_ArchivoIntermedio.xlsx"]
-    F --> I["Archivos Objeto: output/PO/<Seccion>.obj"]
-    I --> J["CargadorLigador - Paso 1 (TABSE + DIRSC)"]
-    J --> K["CargadorLigador - Paso 2 (Relocalización T/M/E)"]
-    K --> L["Mapa de Memoria Física (Hex 16 cols, bytes modificados en rojo)"]
+
+    subgraph Web["Versión Web — Blazor WebAssembly (.NET 10) en Cloudflare"]
+        W1["SicXe.Core (EnsambladorService + MotorCargadorLigador)"]
+        W2["SicXe.Web (Home.razor en el navegador)"]
+        W3["Descarga de .obj + Mapa de Memoria interactivo"]
+        W1 --> W2 --> W3
+    end
+
+    subgraph Desktop["Versión de Escritorio — Windows Forms (.NET Framework 4.7.2)"]
+        G["InterfazSicXE (DataGridViews con color por sección/bloque)"]
+        H["Reporte Excel: output/<nombre>_ArchivoIntermedio.xlsx"]
+        I["Archivos Objeto: output/PO/<Seccion>.obj"]
+        J["CargadorLigador - Paso 1 y Paso 2 (TABSE + Mapa de Memoria)"]
+        I --> J
+    end
+
+    F --> W1
+    F --> G
+    F --> H
+    F --> I
 ```
 
 ---
@@ -75,8 +136,32 @@ flowchart TD
 SICXE/
 ├── .gitignore
 ├── README.md
-└── ProyectoSoftwareSistemas/
-    ├── SICXE.sln      # Solución de Visual Studio
+├── cloudflare-build.sh                          # Script de build para Cloudflare (instala .NET 10 y publica SicXe.Web)
+├── wrangler.jsonc                               # Configuración de activos estáticos SPA para Cloudflare (sicxe-compiler)
+├── SicXe.Core/                                  # Librería de núcleo (.NET 10) reutilizable para web y consola
+│   ├── SicXe.Core.csproj                        # Proyecto C# (.NET 10, Antlr4.Runtime.Standard 4.13.1)
+│   ├── EnsambladorService.cs                    # Servicio orquestador de las 3 pasadas y captura de errores ANTLR
+│   ├── MotorCargadorLigador.cs                  # Motor del Cargador-Ligador de 2 pasos (TABSE y mapa de memoria)
+│   ├── Bloque.cs                                # Modelo de bloque de programa (TABBLK)
+│   ├── Simbolo.cs                               # Modelo de símbolo (TABSIM)
+│   ├── EvaluadorExpresiones.cs                  # Evaluador algebraico de expresiones
+│   ├── GeneradorArchivoIntermedio.cs            # Pasada 1: archivo intermedio, TABSIM y TABBLK
+│   ├── GeneradorCodigoObjeto.cs                 # Pasada 2: código objeto formatos 1-4, WORD y BYTE
+│   ├── GeneradorProgramaObjeto.cs               # Pasada 3: registros H, D, R, T, M y E
+│   └── Antlr/                                   # Lexer, Parser y Listeners generados por ANTLR4
+├── SicXe.Web/                                   # Aplicación web SPA en Blazor WebAssembly (.NET 10)
+│   ├── SicXe.Web.csproj                         # Proyecto Blazor WebAssembly (referencia a SicXe.Core)
+│   ├── Program.cs                               # Registro de servicios (EnsambladorService, MotorCargadorLigador)
+│   ├── App.razor                                # Enrutador principal de Blazor
+│   ├── _Imports.razor                           # Importaciones globales de Razor
+│   ├── Layout/MainLayout.razor                  # Layout base de la aplicación
+│   ├── Pages/Home.razor                         # Interfaz completa (Ensamblador, Cargador-Ligador y Tutorial)
+│   └── wwwroot/
+│       ├── index.html                           # Host HTML, pantalla de carga y helpers JS (copiar/descargar)
+│       ├── css/app.css                          # Estilos de la aplicación web
+│       └── ejemplos/                            # Ejemplos precargados (sec1.txt, Bloq1.txt, COPY.asm, EXPR1EXP.txt, prog_err.asm)
+└── ProyectoSoftwareSistemas/                    # Aplicación de escritorio original (Windows Forms, .NET Framework 4.7.2)
+    ├── SICXE.sln                                # Solución de Visual Studio
     ├── ProyectoSoftwareSistemas.csproj          # Proyecto C# (.NET Framework 4.7.2, WinForms)
     ├── packages.config                          # Paquetes NuGet (ANTLR4, ClosedXML, OpenXml, etc.)
     ├── App.config                               # Configuración de la aplicación
@@ -107,16 +192,20 @@ SICXE/
 
 | Archivo | Clase(s) | Responsabilidad |
 | :--- | :--- | :--- |
-| [`Program.cs`](ProyectoSoftwareSistemas/Program.cs) | `Program` | Punto de entrada (`[STAThread]`) que lanza `InterfazSicXE`. |
-| [`SICXE.g`](ProyectoSoftwareSistemas/SICXE.g) | Gramática `SICXE` | Define reglas sintácticas y tokens léxicos para instrucciones, directivas, operandos, expresiones, registros y comentarios. |
+| [`SicXe.Web/Program.cs`](SicXe.Web/Program.cs) | Punto de entrada WebAssembly | Configura el host de Blazor WebAssembly y registra `EnsambladorService` y `MotorCargadorLigador`. |
+| [`SicXe.Web/Pages/Home.razor`](SicXe.Web/Pages/Home.razor) | Componente `Home` | Interfaz web interactiva con editor de código, tablas de resultados, flujo de 2 pasos del Cargador-Ligador, mapa de memoria y tutorial. |
+| [`SicXe.Core/EnsambladorService.cs`](SicXe.Core/EnsambladorService.cs) | `EnsambladorService`, `ResultadoEnsamblado` | Orquesta el análisis con ANTLR4 y las 3 pasadas en memoria sin dependencias de WinForms ni sistema de archivos. |
+| [`SicXe.Core/MotorCargadorLigador.cs`](SicXe.Core/MotorCargadorLigador.cs) | `MotorCargadorLigador`, `FilaMemoria` | Implementa el Cargador-Ligador de 2 pasos desacoplado de la UI para su uso en Blazor WebAssembly. |
+| [`ProyectoSoftwareSistemas/Program.cs`](ProyectoSoftwareSistemas/Program.cs) | `Program` | Punto de entrada de escritorio (`[STAThread]`) que lanza `InterfazSicXE`. |
+| [`ProyectoSoftwareSistemas/SICXE.g`](ProyectoSoftwareSistemas/SICXE.g) | Gramática `SICXE` | Define reglas sintácticas y tokens léxicos para instrucciones, directivas, operandos, expresiones, registros y comentarios. |
 | [`Bloque.cs`](ProyectoSoftwareSistemas/Bloque.cs) | `Bloque` | Representa un bloque en `TABBLK`: `Numero`, `Nombre`, `Locctr`, `Longitud`, `DirInicial`. |
 | [`Simbolo.cs`](ProyectoSoftwareSistemas/Simbolo.cs) | `Simbolo` | Representa un símbolo en `TABSIM`: `Nombre`, `Direccion`, `EsRelativo`, `Tipo` (`R` relativo, `A` absoluto, `E` externo), `Bloque`. |
 | [`EvaluadorExpresiones.cs`](ProyectoSoftwareSistemas/EvaluadorExpresiones.cs) | `ResultadoEvaluacion`, `EvaluadorExpresiones` | Evalúa expresiones aritméticas con precedencia, paréntesis, signos unarios, constantes hex/dec, `*`, símbolos locales y externos. |
-| [`GeneradorArchivoIntermedio.cs`](ProyectoSoftwareSistemas/GeneradorArchivoIntermedio.cs) | `LineaIntermedia`, `Seccion`, `GeneradorArchivoIntermedio` | Ejecuta la Pasada 1: procesa el árbol de ANTLR4, actualiza `LOCCTR`, construye `TABSIM` y `TABBLK` por sección y genera el reporte `.xlsx` con ClosedXML. |
+| [`GeneradorArchivoIntermedio.cs`](ProyectoSoftwareSistemas/GeneradorArchivoIntermedio.cs) | `LineaIntermedia`, `Seccion`, `GeneradorArchivoIntermedio` | Ejecuta la Pasada 1: procesa el árbol de ANTLR4, actualiza `LOCCTR`, construye `TABSIM` y `TABBLK` por sección (y en escritorio genera el reporte `.xlsx` con ClosedXML). |
 | [`GeneradorCodigoObjeto.cs`](ProyectoSoftwareSistemas/GeneradorCodigoObjeto.cs) | `GeneradorCodigoObjeto` | Ejecuta la Pasada 2: traduce cada `LineaIntermedia` a su código objeto hexadecimal y agrega banderas de modificación (`*R`, `*SE`). |
 | [`GeneradorProgramaObjeto.cs`](ProyectoSoftwareSistemas/GeneradorProgramaObjeto.cs) | `GeneradorProgramaObjeto` | Ejecuta la Pasada 3: construye los registros `H`, `D`, `R`, `T`, `M` y `E` respetando longitudes máximas y cambios de bloque/sección. |
-| [`InterfaxSicXE.cs`](ProyectoSoftwareSistemas/InterfaxSicXE.cs) | `InterfazSicXE`, `ParserErrorListener`, `LexerErrorListener` | Interfaz principal de edición y ensamblado, visualización de tablas con colores por bloque/sección y escritura de archivos `.obj`. |
-| [`CargadorLigador.cs`](ProyectoSoftwareSistemas/CargadorLigador.cs) | `CargadorLigador`, `ElementoTABSE`, `ArchivoObjeto` | Implementa el Cargador-Ligador de 2 pasos, mantiene la `TABSE`, simula la memoria física y renderiza el mapa hexadecimal. |
+| [`InterfaxSicXE.cs`](ProyectoSoftwareSistemas/InterfaxSicXE.cs) | `InterfazSicXE`, `ParserErrorListener`, `LexerErrorListener` | Interfaz de escritorio principal de edición y ensamblado, visualización de tablas con colores por bloque/sección y escritura de archivos `.obj`. |
+| [`CargadorLigador.cs`](ProyectoSoftwareSistemas/CargadorLigador.cs) | `CargadorLigador`, `ElementoTABSE`, `ArchivoObjeto` | Interfaz y lógica de escritorio del Cargador-Ligador de 2 pasos, mantiene la `TABSE`, simula la memoria física y renderiza el mapa hexadecimal. |
 
 ---
 
@@ -275,7 +364,7 @@ Implementado en [`CargadorLigador.cs`](ProyectoSoftwareSistemas/CargadorLigador.
 
 ---
 
-## Interfaz gráfica de usuario
+## Interfaz gráfica de escritorio (Windows Forms)
 
 ### Ventana principal (`InterfazSicXE`)
 - **Menú Archivo**:
@@ -314,21 +403,49 @@ Al ensamblar un programa guardado, la aplicación genera automáticamente en el 
 
 ## Requisitos, instalación y ejecución
 
-### Requisitos previos
-- **Sistema Operativo**: Windows.
-- **IDE**: Visual Studio 2017, 2019 o 2022 con la carga de trabajo *Desarrollo de escritorio de .NET*.
-- **Framework**: `.NET Framework 4.7.2`.
+### Opción 1: Versión Web — Blazor WebAssembly (Multiplataforma)
 
-### Pasos para compilar y ejecutar
+#### Requisitos previos
+- **SDK de .NET 10** (Windows, macOS o Linux).
+
+#### Ejecución local
 1. Clonar el repositorio:
    ```bash
    git clone https://github.com/victorhugoperezcruz/SICXE-Compiler.git
    cd SICXE-Compiler
    ```
-2. Abrir la solución [`ProyectoSoftwareSistemas/SICXE.sln`](ProyectoSoftwareSistemas/SICXE.sln) en Visual Studio.
-3. Restaurar los paquetes NuGet si es necesario (los paquetes ya están referenciados en `packages.config`).
-4. Compilar (`Ctrl+Shift+B`) y ejecutar (`F5`).
-5. Para probar:
+2. Ejecutar el servidor de desarrollo de Blazor WebAssembly:
+   ```bash
+   dotnet run --project SicXe.Web/SicXe.Web.csproj
+   ```
+3. Abrir en el navegador la URL local mostrada en consola.
+
+#### Compilación y despliegue en Cloudflare
+El proyecto está conectado a **Cloudflare** mediante [`cloudflare-build.sh`](cloudflare-build.sh) y [`wrangler.jsonc`](wrangler.jsonc):
+
+- **Build para producción** (genera los archivos estáticos en `./output/wwwroot`):
+  ```bash
+  bash cloudflare-build.sh
+  ```
+- **Despliegue manual con Wrangler** (opcional, si no se usa el despliegue automático desde Git):
+  ```bash
+  npx wrangler deploy
+  ```
+
+---
+
+### Opción 2: Versión de Escritorio — Windows Forms (Windows)
+
+#### Requisitos previos
+- **Sistema Operativo**: Windows.
+- **IDE**: Visual Studio 2017, 2019 o 2022 con la carga de trabajo *Desarrollo de escritorio de .NET*.
+- **Framework**: `.NET Framework 4.7.2`.
+
+#### Pasos para compilar y ejecutar
+1. Abrir la solución [`ProyectoSoftwareSistemas/SICXE.sln`](ProyectoSoftwareSistemas/SICXE.sln) en Visual Studio.
+2. Restaurar los paquetes NuGet si es necesario (los paquetes ya están referenciados en `packages.config`).
+3. Compilar (`Ctrl+Shift+B`) y ejecutar (`F5`).
+4. Para probar:
    - Abrir cualquiera de los archivos de ejemplo en `ProyectoSoftwareSistemas/bin/Debug/input/` mediante **Archivo → Abrir (`Ctrl+O`)**.
    - Presionar **`F5`** (o **Acciones → Ensamblar**).
    - Abrir **Acciones → Cargar/Ligar (`F7`)**, ingresar una dirección hexadecimal (por ejemplo `4000`), cargar los archivos `.obj` generados en `output/PO/` y presionar **Ligar**.
@@ -406,6 +523,18 @@ EXPRE   EQU     RETADR+BUFFEND-BUFFER
 ---
 
 ## Dependencias
+
+### Versión Web y Núcleo (`SicXe.Web` y `SicXe.Core` — .NET 10)
+
+Declaradas en [`SicXe.Web/SicXe.Web.csproj`](SicXe.Web/SicXe.Web.csproj) y [`SicXe.Core/SicXe.Core.csproj`](SicXe.Core/SicXe.Core.csproj):
+
+| Paquete | Versión | Uso |
+| :--- | :---: | :--- |
+| `Microsoft.AspNetCore.Components.WebAssembly` | `10.0.0` | Runtime de Blazor WebAssembly en el navegador |
+| `Microsoft.AspNetCore.Components.WebAssembly.DevServer` | `10.0.0` | Servidor local de desarrollo para Blazor WebAssembly |
+| `Antlr4.Runtime.Standard` | `4.13.1` | Runtime de ANTLR4 compatible con .NET moderno / WebAssembly |
+
+### Versión de Escritorio (`ProyectoSoftwareSistemas` — .NET Framework 4.7.2)
 
 Declaradas en [`ProyectoSoftwareSistemas/packages.config`](ProyectoSoftwareSistemas/packages.config):
 
