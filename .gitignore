@@ -33,3 +33,12 @@ ProyectoSoftwareSistemas/!.gitignore
 
 # Ignorar configuración de Visual Studio
 .vs/
+
+# Proyectos Blazor WebAssembly (.NET 10)
+SicXe.Core/bin/
+SicXe.Core/obj/
+SicXe.Web/bin/
+SicXe.Web/obj/
+output/
+publish_test/
+dotnet-install.sh

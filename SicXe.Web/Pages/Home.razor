@@ -1,0 +1,855 @@
+@page "/"
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject EnsambladorService Ensamblador
+@inject MotorCargadorLigador Cargador
+
+<PageTitle>SIC/XE — Ensamblador y Cargador-Ligador</PageTitle>
+
+<!-- Barra superior limpia (sin letras pequeñas ni subtítulos) -->
+<header class="navbar">
+    <div class="brand">
+        <div class="brand-icon">XE</div>
+        <span class="brand-title">Ensamblador SIC/XE</span>
+    </div>
+
+    <nav class="nav-center" role="tablist">
+        <button class="nav-tab @(modoActual == "ensamblador" ? "active" : "")"
+                @onclick='() => modoActual = "ensamblador"'>
+            Ensamblador
+        </button>
+        <button class="nav-tab @(modoActual == "cargador" ? "active" : "")"
+                @onclick='() => modoActual = "cargador"'>
+            Cargador-Ligador
+            @if (Cargador.ArchivosCargados.Count > 0)
+            {
+                <span class="badge-count">@Cargador.ArchivosCargados.Count</span>
+            }
+        </button>
+    </nav>
+
+    <div class="nav-actions">
+        <button class="btn btn-tutorial" @onclick="AbrirTutorial">
+            ? Tutorial
+        </button>
+        <a class="btn btn-ghost"
+           href="https://github.com/victorhugoperezcruz/SICXE-Compiler"
+           target="_blank"
+           rel="noopener">
+            GitHub
+        </a>
+    </div>
+</header>
+
+@if (modoActual == "ensamblador")
+{
+    <!-- Selector visual de ejemplos -->
+    <div class="examples-bar">
+        <span class="examples-label">Ejemplos:</span>
+        @foreach (var ej in ejemplos)
+        {
+            <button class="example-pill @(ejemploSeleccionado == ej.Archivo ? "active" : "")"
+                    @onclick="() => CargarEjemplo(ej.Archivo)">
+                @ej.Titulo
+            </button>
+        }
+
+        <div style="margin-left:auto; display:flex; gap:8px;">
+            <label class="btn btn-sm file-label">
+                Subir .asm
+                <InputFile OnChange="SubirArchivoFuente" accept=".asm,.txt" />
+            </label>
+            @if (resultado != null && resultado.ModulosObjeto.Count > 0)
+            {
+                <button class="btn btn-success btn-sm" @onclick="EnviarACargadorLigador">
+                    Ligar módulos →
+                </button>
+            }
+        </div>
+    </div>
+
+    <section class="assembler-grid">
+        <!-- Editor estilo IDE con números de línea -->
+        <div class="panel">
+            <div class="panel-header">
+                <span class="panel-title">Editor de Código</span>
+                <div class="toolbar">
+                    <button class="btn btn-sm" @onclick="CopiarCodigo">@(copiadoCodigo ? "Copiado" : "Copiar")</button>
+                    <button class="btn btn-sm" @onclick="LimpiarEditor">Limpiar</button>
+                    <button class="btn btn-primary btn-sm" @onclick="EjecutarEnsamblado">▶ Ensamblar</button>
+                </div>
+            </div>
+
+            <div class="ide-editor-wrap">
+                <div class="line-gutter" aria-hidden="true">
+                    @for (int i = 1; i <= Math.Max(20, ContarLineasEditor()); i++)
+                    {
+                        <div>@i</div>
+                    }
+                </div>
+                <textarea class="code-editor"
+                          spellcheck="false"
+                          rows="@Math.Max(20, ContarLineasEditor() + 2)"
+                          @bind="codigoFuente"
+                          @bind:event="oninput"
+                          placeholder="Escribe o selecciona un ejemplo SIC/XE..."></textarea>
+            </div>
+
+            <div class="editor-footer">
+                <span>Archivo: <strong>@nombreArchivoActual</strong></span>
+                <span>@ContarLineasEditor() líneas</span>
+            </div>
+        </div>
+
+        <!-- Panel de resultados -->
+        <div style="display:flex; flex-direction:column; gap:12px; min-width:0;">
+            @if (!string.IsNullOrEmpty(errorCriticoEnsamblado))
+            {
+                <div class="alert alert-danger">@errorCriticoEnsamblado</div>
+            }
+
+            @if (resultado != null)
+            {
+                <div class="kpi-strip">
+                    <div class="kpi-card">
+                        <span class="kpi-label">Líneas</span>
+                        <span class="kpi-value">@resultado.Lineas.Count</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Secciones</span>
+                        <span class="kpi-value">@resultado.Secciones.Count</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Símbolos</span>
+                        <span class="kpi-value">@resultado.Secciones.Sum(s => s.TABSIM.Count)</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Módulos .obj</span>
+                        <span class="kpi-value">@resultado.ModulosObjeto.Count</span>
+                    </div>
+                    <div class="kpi-card @(TotalErrores == 0 ? "kpi-ok" : "kpi-warn")">
+                        <span class="kpi-label">Estado</span>
+                        <span class="kpi-value">@(TotalErrores == 0 ? "OK" : $"{TotalErrores} err")</span>
+                    </div>
+                </div>
+            }
+
+            <div class="panel" style="flex:1;">
+                <div class="sheet-tabs">
+                    <button class="sheet-tab @(hojaActiva == "intermedio" ? "active" : "")"
+                            @onclick='() => hojaActiva = "intermedio"'>
+                        Archivo Intermedio
+                    </button>
+                    <button class="sheet-tab @(hojaActiva == "tabsim" ? "active" : "")"
+                            @onclick='() => hojaActiva = "tabsim"'>
+                        TABSIM
+                    </button>
+                    <button class="sheet-tab @(hojaActiva == "tabblk" ? "active" : "")"
+                            @onclick='() => hojaActiva = "tabblk"'>
+                        TABBLK
+                    </button>
+                    <button class="sheet-tab @(hojaActiva == "objeto" ? "active" : "")"
+                            @onclick='() => hojaActiva = "objeto"'>
+                        Programa Objeto
+                    </button>
+                    <button class="sheet-tab @(hojaActiva == "errores" ? "active" : "")"
+                            @onclick='() => hojaActiva = "errores"'>
+                        Errores
+                        @if (TotalErrores > 0)
+                        {
+                            <span class="err-dot">@TotalErrores</span>
+                        }
+                    </button>
+                </div>
+
+                @if (resultado == null)
+                {
+                    <div class="empty-state">
+                        <p>Presiona <strong>▶ Ensamblar</strong> para analizar el código y generar las tablas y el programa objeto.</p>
+                    </div>
+                }
+                else if (hojaActiva == "intermedio")
+                {
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Bloq</th>
+                                    <th>P.C.</th>
+                                    <th>Etiqueta</th>
+                                    <th>CodOp</th>
+                                    <th>Operando</th>
+                                    <th>Fmt</th>
+                                    <th>M.D.</th>
+                                    <th>C.O.</th>
+                                    <th>Errores</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var l in resultado.Lineas)
+                                {
+                                    var rowClass = l.CodigoOp == "CSECT" ? "row-csect" : $"blk-{Math.Abs(l.NumeroBloque) % 5}";
+                                    <tr class="@rowClass">
+                                        <td>@l.NumeroLinea</td>
+                                        <td>@l.NumeroBloque</td>
+                                        <td>@l.ContadorPrograma</td>
+                                        <td>@l.Etiqueta</td>
+                                        <td>@l.CodigoOp</td>
+                                        <td>@l.Operador</td>
+                                        <td>@l.Formato</td>
+                                        <td>@l.ModoDireccionamiento</td>
+                                        <td class="cell-co">@l.CodigoObjeto</td>
+                                        <td class="cell-error">@l.Errores</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (hojaActiva == "tabsim")
+                {
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Sección</th>
+                                    <th>Símbolo</th>
+                                    <th>Dirección</th>
+                                    <th>Tipo</th>
+                                    <th>Bloque</th>
+                                    <th>Externo</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < resultado.Secciones.Count; i++)
+                                {
+                                    var sec = resultado.Secciones[i];
+                                    var secClass = $"sec-{i % 5}";
+                                    @foreach (var s in sec.TABSIM.Values)
+                                    {
+                                        <tr class="@secClass">
+                                            <td>@sec.Nombre</td>
+                                            <td>@s.Nombre</td>
+                                            <td>@s.Direccion.ToString("X4")</td>
+                                            <td>@s.Tipo</td>
+                                            <td>@s.Bloque</td>
+                                            <td>@(s.Tipo == "E" ? "Sí" : "No")</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (hojaActiva == "tabblk")
+                {
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Sección</th>
+                                    <th>No.</th>
+                                    <th>Nombre</th>
+                                    <th>LOCCTR</th>
+                                    <th>Inicio</th>
+                                    <th>Longitud</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < resultado.Secciones.Count; i++)
+                                {
+                                    var sec = resultado.Secciones[i];
+                                    var secClass = $"sec-{i % 5}";
+                                    @foreach (var b in sec.TABBLK.Values.OrderBy(x => x.Numero))
+                                    {
+                                        <tr class="@secClass">
+                                            <td>@sec.Nombre</td>
+                                            <td>@b.Numero</td>
+                                            <td>@b.Nombre</td>
+                                            <td>@b.Locctr.ToString("X4")</td>
+                                            <td>@b.DirInicial.ToString("X4")</td>
+                                            <td>@b.Longitud.ToString("X4")</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (hojaActiva == "objeto")
+                {
+                    <div class="obj-toolbar">
+                        @foreach (var kvp in resultado.ModulosObjeto)
+                        {
+                            <button class="btn btn-sm" @onclick="() => DescargarModuloObj(kvp.Key, kvp.Value)">
+                                ↓ @(kvp.Key).obj
+                            </button>
+                        }
+                        <button class="btn btn-sm" @onclick="CopiarProgramaObjeto" style="margin-left:auto;">
+                            @(copiadoObj ? "Copiado" : "Copiar registros")
+                        </button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Sección</th>
+                                    <th>Registro</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in resultado.RegistrosPorSeccion)
+                                {
+                                    var secIdx = ObtenerIndiceSeccion(item.Seccion);
+                                    var tipo = item.Registro.Length > 0 ? item.Registro[0].ToString() : "T";
+                                    var cuerpo = item.Registro.Length > 1 ? item.Registro.Substring(1) : "";
+                                    <tr class="sec-@(secIdx % 5)">
+                                        <td>@item.Seccion</td>
+                                        <td>
+                                            <span class="rec-badge rec-@tipo">@tipo</span><span>@cuerpo</span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else if (hojaActiva == "errores")
+                {
+                    @if (TotalErrores == 0)
+                    {
+                        <div class="empty-state">
+                            <p style="color:var(--green-text); font-weight:600;">Ensamblado completado sin errores.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="error-list">
+                            @foreach (var err in resultado.ErroresAntlr)
+                            {
+                                <div class="error-item">[ANTLR] @err</div>
+                            }
+                            @foreach (var err in resultado.ErroresLineas)
+                            {
+                                <div class="error-item">[Ensamblador] @err</div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </section>
+}
+else
+{
+    <!-- Flujo guiado en 2 pasos para el Cargador-Ligador -->
+    <div class="stepper-bar">
+        <div class="step-card @(!Cargador.Paso1Iniciado ? "step-active" : "step-done")">
+            <div class="step-header">
+                <span class="step-num">@(Cargador.Paso1Iniciado ? "✓" : "1")</span>
+                <span class="step-title">Paso 1 — Definir DIRPROG y cargar módulos .obj</span>
+            </div>
+            <div class="step-controls">
+                <label style="display:flex; align-items:center; gap:8px; font-weight:500;">
+                    DIRPROG:
+                    <input class="text-input"
+                           @bind="dirProgInput"
+                           disabled="@Cargador.Paso1Iniciado"
+                           placeholder="4000" />
+                </label>
+
+                @if (resultado != null && resultado.ModulosObjeto.Count > 0 && !Cargador.Paso2Completado)
+                {
+                    <button class="btn btn-primary btn-sm" @onclick="CargarModulosDelEnsamblador">
+                        Cargar del Ensamblador (@resultado.ModulosObjeto.Count)
+                    </button>
+                }
+
+                <label class="btn btn-sm file-label" style="@(Cargador.Paso2Completado ? "pointer-events:none;opacity:.45;" : "")">
+                    Subir .obj
+                    <InputFile OnChange="SubirArchivoObj" accept=".obj,.txt" disabled="@Cargador.Paso2Completado" />
+                </label>
+            </div>
+        </div>
+
+        <div class="step-card @(Cargador.Paso1Iniciado && !Cargador.Paso2Completado ? "step-active" : (Cargador.Paso2Completado ? "step-done" : ""))">
+            <div class="step-header">
+                <span class="step-num">@(Cargador.Paso2Completado ? "✓" : "2")</span>
+                <span class="step-title">Paso 2 — Relocalizar y construir Mapa de Memoria</span>
+            </div>
+            <div class="step-controls">
+                <button class="btn btn-success btn-sm"
+                        disabled="@(!Cargador.Paso1Iniciado || Cargador.Paso2Completado)"
+                        @onclick="EjecutarPaso2Cargador">
+                    ▶ Ejecutar Paso 2 (Ligar)
+                </button>
+                <button class="btn btn-sm" @onclick="LimpiarCargador">Reiniciar</button>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(mensajeCargador))
+    {
+        <div class="alert @(esErrorCargador ? "alert-danger" : "alert-success")">@mensajeCargador</div>
+    }
+
+    <div class="kpi-strip">
+        <div class="kpi-card">
+            <span class="kpi-label">DIRPROG</span>
+            <span class="kpi-value">@(Cargador.Paso1Iniciado ? Cargador.DirProg.ToString("X4") + "H" : dirProgInput.ToUpperInvariant() + "H")</span>
+        </div>
+        <div class="kpi-card">
+            <span class="kpi-label">Tamaño Total</span>
+            <span class="kpi-value">@(string.IsNullOrEmpty(Cargador.TamanoProgramaHex) ? "—" : Cargador.TamanoProgramaHex)</span>
+        </div>
+        <div class="kpi-card">
+            <span class="kpi-label">Dirección de Ejecución (DIREJ)</span>
+            <span class="kpi-value">@(Cargador.Paso2Completado ? Cargador.DirEj.ToString("X6") + "H" : "—")</span>
+        </div>
+        <div class="kpi-card">
+            <span class="kpi-label">Módulos Cargados</span>
+            <span class="kpi-value">@Cargador.ArchivosCargados.Count</span>
+        </div>
+    </div>
+
+    <section class="linker-grid">
+        <div style="display:flex; flex-direction:column; gap:16px; min-width:0;">
+            <div class="panel">
+                <div class="panel-header">
+                    <span class="panel-title">Módulos Objeto</span>
+                </div>
+                @if (Cargador.ArchivosCargados.Count == 0)
+                {
+                    <div class="empty-state" style="padding:24px;">
+                        <p>Carga módulos en el Paso 1 para comenzar.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="module-list">
+                        @foreach (var arch in Cargador.ArchivosCargados)
+                        {
+                            <span class="module-chip">@arch.NombreArchivo</span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <span class="panel-title">TABSE (Tabla de Símbolos Externos)</span>
+                </div>
+                @if (Cargador.TABSE.Count == 0)
+                {
+                    <div class="empty-state" style="padding:28px;">
+                        <p>La TABSE aparecerá al completar el Paso 1.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Sección</th>
+                                    <th>Símbolo</th>
+                                    <th>Dirección</th>
+                                    <th>Longitud</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var e in Cargador.TABSE)
+                                {
+                                    <tr class="@(!string.IsNullOrEmpty(e.SeccionControl) ? "row-csect" : "")">
+                                        <td>@e.SeccionControl</td>
+                                        <td>@e.Simbolo</td>
+                                        <td>@e.Direccion.ToString("X6")</td>
+                                        <td>@(e.Longitud > 0 ? e.Longitud.ToString("X6") : "")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <span class="panel-title">Mapa de Memoria Física</span>
+                <span style="color:var(--red-text); font-weight:600; font-size:0.84rem;">Rojo = relocalizado (M)</span>
+            </div>
+            @if (filasMemoria.Count == 0)
+            {
+                <div class="empty-state">
+                    <p>Ejecuta el <strong>Paso 2 (Ligar)</strong> para ver la memoria cargada y los bytes modificados.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table mem-table">
+                        <thead>
+                            <tr>
+                                <th>Dir</th>
+                                @for (int col = 0; col < 16; col++)
+                                {
+                                    <th>@col.ToString("X")</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var fila in filasMemoria)
+                            {
+                                @if (fila.EsSeparador)
+                                {
+                                    <tr class="mem-sep">
+                                        <td colspan="17">• • •</td>
+                                    </tr>
+                                }
+                                else
+                                {
+                                    <tr>
+                                        <td class="mem-dir">@fila.DireccionHex</td>
+                                        @for (int col = 0; col < 16; col++)
+                                        {
+                                            var c = fila.Celdas[col];
+                                            var cls = !c.Existe ? "mem-empty" : (c.Modificado ? "mem-mod" : "");
+                                            <td class="@cls">@c.ValorHex</td>
+                                        }
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<!-- Modal Tutorial Interactivo -->
+@if (mostrarTutorial)
+{
+    <div class="modal-backdrop" @onclick="CerrarTutorial">
+        <div class="modal-card" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Tutorial — ¿Qué hace este programa? (@(pasoTutorial + 1)/4)</h2>
+                <button class="modal-close" @onclick="CerrarTutorial" aria-label="Cerrar">✕</button>
+            </div>
+
+            <div class="modal-body">
+                @if (pasoTutorial == 0)
+                {
+                    <h3>1. Ensamblador y Cargador-Ligador SIC/XE</h3>
+                    <p>
+                        Esta aplicación traduce código ensamblador de la arquitectura <strong>SIC/XE</strong> a código máquina hexadecimal y simula su carga y relocalización en memoria física.
+                    </p>
+                    <ul class="tutorial-list">
+                        <li>Analizador léxico y sintáctico construido con <strong>ANTLR4</strong>.</li>
+                        <li>Soporta instrucciones de <strong>Formatos 1, 2, 3 y 4 (+)</strong>, bloques de programa (<code>USE</code>), secciones de control (<code>CSECT</code>, <code>EXTDEF</code>, <code>EXTREF</code>) y expresiones algebraicas (<code>EQU</code>, <code>WORD</code>).</li>
+                        <li>Todo corre en C# dentro de tu navegador mediante <strong>Blazor WebAssembly</strong>.</li>
+                    </ul>
+                }
+                else if (pasoTutorial == 1)
+                {
+                    <h3>2. Cómo usar el Ensamblador</h3>
+                    <ol class="tutorial-list">
+                        <li>Selecciona uno de los <strong>Ejemplos</strong> en la barra superior (por ejemplo <code>Secciones de Control</code> o <code>Bloques y Expresiones</code>), o sube tu propio archivo <code>.asm</code>.</li>
+                        <li>Presiona <strong>▶ Ensamblar</strong> para ejecutar las 3 pasadas.</li>
+                        <li>Explora las pestañas de resultados: <strong>Archivo Intermedio</strong>, <strong>TABSIM</strong>, <strong>TABBLK</strong> y <strong>Programa Objeto</strong> (registros <code>H</code>, <code>D</code>, <code>R</code>, <code>T</code>, <code>M</code> y <code>E</code>).</li>
+                    </ol>
+                }
+                else if (pasoTutorial == 2)
+                {
+                    <h3>3. Cómo usar el Cargador-Ligador</h3>
+                    <ol class="tutorial-list">
+                        <li>Después de ensamblar, haz clic en <strong>Ligar módulos →</strong> (o cambia a la pestaña <strong>Cargador-Ligador</strong>).</li>
+                        <li><strong>Paso 1:</strong> Define la dirección inicial <code>DIRPROG</code> en hexadecimal (ej. <code>4000</code>) y carga los módulos <code>.obj</code>. Esto construye la tabla de símbolos externos (<strong>TABSE</strong>).</li>
+                        <li><strong>Paso 2:</strong> Presiona <strong>▶ Ejecutar Paso 2 (Ligar)</strong> para escribir los registros <code>T</code> en memoria y aplicar las modificaciones <code>M</code>.</li>
+                    </ol>
+                }
+                else
+                {
+                    <h3>4. Cómo leer el Mapa de Memoria</h3>
+                    <p>
+                        El mapa muestra la memoria física en bloques de 16 bytes (columnas <code>0</code> a <code>F</code>):
+                    </p>
+                    <ul class="tutorial-list">
+                        <li>Los bytes en <strong>gris (<code>FF</code>)</strong> son posiciones no inicializadas.</li>
+                        <li>Los bytes resaltados en <strong style="color:var(--red-text);">rojo</strong> fueron relocalizados o ligados mediante registros <code>M</code> (5 medios bytes para instrucciones Formato 4, 6 medios bytes para <code>WORD</code>).</li>
+                        <li><strong>DIREJ</strong> muestra la dirección final donde iniciaría la ejecución del programa.</li>
+                    </ul>
+                    <div class="tutorial-code">
+                        Consejo: Prueba el ejemplo "Secciones de Control", luego haz clic en "Ligar módulos →" y después en "▶ Ejecutar Paso 2 (Ligar)".
+                    </div>
+                }
+            </div>
+
+            <div class="modal-footer">
+                <div class="step-dots">
+                    @for (int i = 0; i < 4; i++)
+                    {
+                        var idx = i;
+                        <button class="step-dot @(pasoTutorial == idx ? "active" : "")"
+                                @onclick="() => pasoTutorial = idx"
+                                aria-label="Paso @(idx + 1)"></button>
+                    }
+                </div>
+
+                <div style="display:flex; gap:8px;">
+                    @if (pasoTutorial > 0)
+                    {
+                        <button class="btn btn-sm" @onclick="() => pasoTutorial--">Anterior</button>
+                    }
+                    @if (pasoTutorial < 3)
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="() => pasoTutorial++">Siguiente →</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-success btn-sm" @onclick="CerrarTutorial">¡Empezar a probar!</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private record EjemploItem(string Archivo, string Titulo);
+
+    private readonly List<EjemploItem> ejemplos = new()
+    {
+        new("sec1.txt", "Secciones de Control"),
+        new("Bloq1.txt", "Bloques y Expresiones"),
+        new("COPY.asm", "Programa COPY"),
+        new("EXPR1EXP.txt", "Expresiones"),
+        new("prog_err.asm", "Detección de Errores")
+    };
+
+    private string modoActual = "ensamblador";
+    private string hojaActiva = "intermedio";
+    private string ejemploSeleccionado = "sec1.txt";
+    private string nombreArchivoActual = "sec1.txt";
+    private string codigoFuente = "";
+    private string errorCriticoEnsamblado = "";
+    private ResultadoEnsamblado resultado;
+    private bool copiadoCodigo;
+    private bool copiadoObj;
+
+    // Tutorial modal
+    private bool mostrarTutorial;
+    private int pasoTutorial;
+
+    // Estado Cargador-Ligador
+    private string dirProgInput = "4000";
+    private string mensajeCargador = "";
+    private bool esErrorCargador;
+    private List<FilaMemoria> filasMemoria = new();
+
+    private int TotalErrores => resultado == null
+        ? 0
+        : resultado.ErroresAntlr.Count + resultado.ErroresLineas.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarEjemplo(ejemploSeleccionado);
+    }
+
+    private void AbrirTutorial()
+    {
+        pasoTutorial = 0;
+        mostrarTutorial = true;
+    }
+
+    private void CerrarTutorial()
+    {
+        mostrarTutorial = false;
+    }
+
+    private async Task CargarEjemplo(string archivo)
+    {
+        try
+        {
+            ejemploSeleccionado = archivo;
+            nombreArchivoActual = archivo;
+            errorCriticoEnsamblado = "";
+            codigoFuente = await Http.GetStringAsync($"ejemplos/{archivo}");
+            EjecutarEnsamblado();
+        }
+        catch (Exception ex)
+        {
+            errorCriticoEnsamblado = $"No se pudo cargar el ejemplo '{archivo}': {ex.Message}";
+        }
+    }
+
+    private void EjecutarEnsamblado()
+    {
+        errorCriticoEnsamblado = "";
+        try
+        {
+            resultado = Ensamblador.Ensamblar(codigoFuente);
+        }
+        catch (Exception ex)
+        {
+            resultado = null;
+            errorCriticoEnsamblado = $"Error al ensamblar: {ex.Message}";
+        }
+    }
+
+    private void LimpiarEditor()
+    {
+        codigoFuente = "";
+        nombreArchivoActual = "nuevo.asm";
+        ejemploSeleccionado = "";
+        resultado = null;
+        errorCriticoEnsamblado = "";
+    }
+
+    private async Task SubirArchivoFuente(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        using var reader = new StreamReader(file.OpenReadStream(maxAllowedSize: 1024 * 1024));
+        codigoFuente = await reader.ReadToEndAsync();
+        nombreArchivoActual = file.Name;
+        ejemploSeleccionado = "";
+        EjecutarEnsamblado();
+    }
+
+    private async Task CopiarCodigo()
+    {
+        if (await JS.InvokeAsync<bool>("sicxeCopy", codigoFuente))
+        {
+            copiadoCodigo = true;
+            StateHasChanged();
+            await Task.Delay(1500);
+            copiadoCodigo = false;
+        }
+    }
+
+    private async Task CopiarProgramaObjeto()
+    {
+        if (resultado == null) return;
+        var texto = string.Join("\n", resultado.ProgramaObjeto);
+        if (await JS.InvokeAsync<bool>("sicxeCopy", texto))
+        {
+            copiadoObj = true;
+            StateHasChanged();
+            await Task.Delay(1500);
+            copiadoObj = false;
+        }
+    }
+
+    private async Task DescargarModuloObj(string nombreSeccion, List<string> registros)
+    {
+        var contenido = string.Join("\n", registros);
+        await JS.InvokeVoidAsync("sicxeDownload", $"{nombreSeccion}.obj", contenido);
+    }
+
+    private void EnviarACargadorLigador()
+    {
+        modoActual = "cargador";
+        LimpiarCargador();
+        CargarModulosDelEnsamblador();
+    }
+
+    private void CargarModulosDelEnsamblador()
+    {
+        if (resultado == null || resultado.ModulosObjeto.Count == 0) return;
+
+        mensajeCargador = "";
+        esErrorCargador = false;
+
+        try
+        {
+            if (!Cargador.Paso1Iniciado)
+            {
+                Cargador.ConfigurarDirProg(dirProgInput);
+            }
+
+            foreach (var kvp in resultado.ModulosObjeto)
+            {
+                Cargador.EjecutarPaso1($"{kvp.Key}.obj", kvp.Value);
+            }
+
+            mensajeCargador = $"Paso 1 listo: se cargaron {resultado.ModulosObjeto.Count} módulo(s) en TABSE. Presiona 'Ejecutar Paso 2 (Ligar)'.";
+        }
+        catch (Exception ex)
+        {
+            esErrorCargador = true;
+            mensajeCargador = $"Error en Paso 1: {ex.Message}";
+        }
+    }
+
+    private async Task SubirArchivoObj(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        mensajeCargador = "";
+        esErrorCargador = false;
+
+        try
+        {
+            if (!Cargador.Paso1Iniciado)
+            {
+                Cargador.ConfigurarDirProg(dirProgInput);
+            }
+
+            using var reader = new StreamReader(file.OpenReadStream(maxAllowedSize: 1024 * 1024));
+            var contenido = await reader.ReadToEndAsync();
+            var lineas = contenido.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None).ToList();
+
+            Cargador.EjecutarPaso1(file.Name, lineas);
+            mensajeCargador = $"Módulo '{file.Name}' cargado en el Paso 1.";
+        }
+        catch (Exception ex)
+        {
+            esErrorCargador = true;
+            mensajeCargador = $"Error en Paso 1: {ex.Message}";
+        }
+    }
+
+    private void EjecutarPaso2Cargador()
+    {
+        mensajeCargador = "";
+        esErrorCargador = false;
+
+        try
+        {
+            Cargador.EjecutarPaso2();
+            filasMemoria = Cargador.ObtenerFilasMemoria();
+            mensajeCargador = $"Paso 2 completado. Dirección de ejecución (DIREJ): {Cargador.DirEj:X6}H.";
+        }
+        catch (Exception ex)
+        {
+            esErrorCargador = true;
+            mensajeCargador = $"Error en Paso 2: {ex.Message}";
+        }
+    }
+
+    private void LimpiarCargador()
+    {
+        Cargador.Limpiar();
+        filasMemoria.Clear();
+        mensajeCargador = "";
+        esErrorCargador = false;
+    }
+
+    private int ContarLineasEditor()
+    {
+        if (string.IsNullOrEmpty(codigoFuente)) return 1;
+        return codigoFuente.Split('\n').Length;
+    }
+
+    private int ObtenerIndiceSeccion(string nombreSeccion)
+    {
+        if (resultado == null) return 0;
+        var idx = resultado.ModulosObjeto.Keys.ToList().IndexOf(nombreSeccion);
+        return idx >= 0 ? idx : 0;
+    }
+}
